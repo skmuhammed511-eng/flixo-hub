@@ -22,6 +22,7 @@ import {
   formatDuration,
   formatRelativeDate,
   formatSupporterCount,
+  resolveVideoPosterUrl,
 } from '../utils/format';
 import { FeatureUpdatingBanner } from './FeatureUpdatingBanner';
 import { PostCard } from './PostCard';
@@ -259,10 +260,11 @@ export function ChannelPage({
                         onClick={() => onSelectVideo(longVideos[0])}
                         className="relative aspect-video overflow-hidden rounded-xl bg-black lg:col-span-6"
                       >
-                        {longVideos[0].thumbnailUrl ? (
+                        {resolveVideoPosterUrl(longVideos[0]) ? (
                           <img
-                            src={longVideos[0].thumbnailUrl}
+                            src={resolveVideoPosterUrl(longVideos[0])!}
                             alt={longVideos[0].title}
+                            referrerPolicy="no-referrer"
                             className="h-full w-full object-cover"
                           />
                         ) : longVideos[0].videoUrl.startsWith('firestore://') ? (
@@ -313,10 +315,11 @@ export function ChannelPage({
                             onClick={() => onOpenShort(s.id)}
                             className="relative aspect-[9/16] overflow-hidden rounded-xl border border-white/[0.08] bg-black text-left"
                           >
-                            {s.thumbnailUrl ? (
+                            {resolveVideoPosterUrl(s) ? (
                               <img
-                                src={s.thumbnailUrl}
+                                src={resolveVideoPosterUrl(s)!}
                                 alt={s.title}
+                                referrerPolicy="no-referrer"
                                 className="h-full w-full object-cover"
                               />
                             ) : s.videoUrl.startsWith('firestore://') ? (
@@ -364,10 +367,11 @@ export function ChannelPage({
                     className="group overflow-hidden rounded-2xl border border-white/[0.08] bg-[#131317] text-left transition-colors hover:border-white/20"
                   >
                     <div className="relative aspect-video bg-black">
-                      {v.thumbnailUrl ? (
+                      {resolveVideoPosterUrl(v) ? (
                         <img
-                          src={v.thumbnailUrl}
+                          src={resolveVideoPosterUrl(v)!}
                           alt={v.title}
+                          referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
                         />
                       ) : v.videoUrl.startsWith('firestore://') ? (
@@ -419,10 +423,11 @@ export function ChannelPage({
                     onClick={() => onOpenShort(s.id)}
                     className="relative aspect-[9/16] overflow-hidden rounded-2xl border border-white/[0.08] bg-black text-left"
                   >
-                    {s.thumbnailUrl ? (
+                    {resolveVideoPosterUrl(s) ? (
                       <img
-                        src={s.thumbnailUrl}
+                        src={resolveVideoPosterUrl(s)!}
                         alt={s.title}
+                        referrerPolicy="no-referrer"
                         className="h-full w-full object-cover"
                       />
                     ) : s.videoUrl.startsWith('firestore://') ? (

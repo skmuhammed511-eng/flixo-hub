@@ -19,6 +19,7 @@ import type {
 import {
   formatDuration,
   formatRelativeDate,
+  resolveVideoPosterUrl,
 } from '../utils/format';
 import { FeatureUpdatingBanner } from './FeatureUpdatingBanner';
 import { HypeButton } from './HypeButton';
@@ -137,16 +138,18 @@ export function HomeFeed({
             {t.noVideosYet}
           </h2>
           <p className="mt-2 max-w-md text-sm text-zinc-400">
-            Watch videos, shorts, and community posts here. Only the channel owner can publish content.
+            Watch videos, shorts, and community posts here as soon as they are published.
           </p>
-          <button
-            type="button"
-            onClick={onOpenOwnerStudio}
-            className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#EC4899] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#DB2777]"
-          >
-            <Upload className="h-4 w-4" />
-            <span>{isOwnerUnlocked ? t.uploadVideo : t.ownerStudio}</span>
-          </button>
+          {isOwnerUnlocked && (
+            <button
+              type="button"
+              onClick={onOpenOwnerStudio}
+              className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#EC4899] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#DB2777]"
+            >
+              <Upload className="h-4 w-4" />
+              <span>{t.uploadVideo}</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-8">
@@ -168,9 +171,9 @@ export function HomeFeed({
                       onClick={() => onSelectVideo(video)}
                       className="relative aspect-video w-full overflow-hidden bg-black text-left"
                     >
-                      {video.thumbnailUrl ? (
+                      {resolveVideoPosterUrl(video) ? (
                         <img
-                          src={video.thumbnailUrl}
+                          src={resolveVideoPosterUrl(video)!}
                           alt={video.title}
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
@@ -320,9 +323,9 @@ export function HomeFeed({
                       onClick={() => onOpenShortsTab(short.id)}
                       className="relative aspect-[9/16] w-full overflow-hidden bg-black text-left"
                     >
-                      {short.thumbnailUrl ? (
+                      {resolveVideoPosterUrl(short) ? (
                         <img
-                          src={short.thumbnailUrl}
+                          src={resolveVideoPosterUrl(short)!}
                           alt={short.title}
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"

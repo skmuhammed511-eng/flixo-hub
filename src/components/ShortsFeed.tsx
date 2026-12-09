@@ -148,16 +148,18 @@ export function ShortsFeed({
           {t.noShortsYet}
         </h2>
         <p className="mt-2 text-sm text-zinc-400">
-          Short (9:16) vertical videos uploaded by the channel owner will appear here in a scrollable feed.
+          Short (9:16) vertical videos will appear here in a scrollable feed.
         </p>
-        <button
-          type="button"
-          onClick={onOpenOwnerStudio}
-          className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#EC4899] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#DB2777]"
-        >
-          <Upload className="h-4 w-4" />
-          <span>{isOwnerUnlocked ? t.uploadVideo : t.ownerStudio}</span>
-        </button>
+        {isOwnerUnlocked && (
+          <button
+            type="button"
+            onClick={onOpenOwnerStudio}
+            className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#EC4899] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#DB2777]"
+          >
+            <Upload className="h-4 w-4" />
+            <span>{t.uploadVideo}</span>
+          </button>
+        )}
       </div>
     );
   }

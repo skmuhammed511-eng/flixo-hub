@@ -4,10 +4,8 @@ import { BottomNav } from './components/BottomNav';
 import { ChannelPage } from './components/ChannelPage';
 import { HomeFeed } from './components/HomeFeed';
 import { LinksPage } from './components/LinksPage';
-import { NotificationsModal } from './components/NotificationsModal';
 import { OwnerStudioModal, StudioTab } from './components/OwnerStudioModal';
 import { ProfilePage } from './components/ProfilePage';
-import { SearchModal } from './components/SearchModal';
 import { ShortsFeed } from './components/ShortsFeed';
 import { SideDrawer } from './components/SideDrawer';
 import { TopBar } from './components/TopBar';
@@ -89,8 +87,6 @@ export default function App() {
 
   // Top-right overlays & settings
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [autoplayNext, setAutoplayNext] = useState(true);
   const [toastMessage, setToastMessage] = useState('');
 
@@ -456,13 +452,10 @@ export default function App() {
     >
       <TopBar
         channel={channel}
-        hasUnreadNotifications={videos.length > 0 || posts.length > 0 || channel.live.isLive}
         onLogoClick={() => {
           setActiveTab('home');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onOpenNotifications={() => setIsNotificationsOpen(true)}
-        onOpenSearch={() => setIsSearchOpen(true)}
         onOpenMenu={() => setIsMenuOpen(true)}
       />
 
@@ -625,11 +618,6 @@ export default function App() {
               setActiveTab('shorts');
             }}
             isOwnerUnlocked={effectiveOwnerUnlocked}
-            onOpenOwnerStudio={() => {
-              setEditingVideo(null);
-              setStudioTab('upload');
-              setIsStudioOpen(true);
-            }}
             t={t}
           />
         )}
@@ -658,48 +646,6 @@ export default function App() {
           setStudioTab('upload');
           setIsStudioOpen(true);
         }}
-        t={t}
-      />
-
-      <NotificationsModal
-        isOpen={isNotificationsOpen}
-        onClose={() => setIsNotificationsOpen(false)}
-        channel={channel}
-        videos={videos}
-        posts={posts}
-        onOpenVideo={handleOpenVideo}
-        onOpenPosts={() => {
-          setChannelSubTab('posts');
-          setActiveTab('flixo');
-        }}
-        onOpenLive={() => {
-          setChannelSubTab('live');
-          setActiveTab('flixo');
-        }}
-        t={t}
-      />
-
-      <SearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        videos={videos}
-        posts={posts}
-        profiles={profiles}
-        friendedProfileIds={friendedProfileIds}
-        myProfileId={visitorProfile.id}
-        onSelectVideo={(video) => {
-          if (video.format === 'short') {
-            setActiveShortId(video.id);
-            setActiveTab('shorts');
-          } else {
-            handleOpenVideo(video);
-          }
-        }}
-        onSelectPost={() => {
-          setChannelSubTab('posts');
-          setActiveTab('flixo');
-        }}
-        onToggleFriend={handleToggleFriendProfile}
         t={t}
       />
 

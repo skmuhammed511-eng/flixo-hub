@@ -21,7 +21,7 @@
     },
     "Video": {
       "title": "Video",
-      "description": "Long (16:9) or Short (9:16) video entry referencing chunked media in Firestore.",
+      "description": "Long (16:9) or Short (9:16) video entry referencing chunked media in Firestore or a direct/YouTube video URL.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -29,6 +29,7 @@
         "description": { "type": "string", "maxLength": 2000 },
         "format": { "type": "string", "enum": ["long", "short"] },
         "mediaId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "videoUrl": { "type": "string", "maxLength": 1000 },
         "mimeType": { "type": "string", "maxLength": 80 },
         "thumbnailUrl": { "type": "string", "maxLength": 400000 },
         "durationSeconds": { "type": "integer" },
@@ -40,7 +41,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "title", "description", "format", "mediaId", "mimeType", "durationSeconds", "views", "hypes", "visibility", "ownerUid", "createdAt", "updatedAt"]
+      "required": ["id", "title", "description", "format", "mimeType", "durationSeconds", "views", "hypes", "visibility", "ownerUid", "createdAt", "updatedAt"]
     },
     "Media": {
       "title": "Media",
@@ -63,7 +64,7 @@
       "type": "object",
       "properties": {
         "index": { "type": "integer" },
-        "data": { "type": "string", "maxLength": 850000 },
+        "data": { "type": "string", "maxLength": 960000 },
         "visibility": { "type": "string", "enum": ["public"] },
         "ownerUid": { "type": "string", "maxLength": 128 }
       },

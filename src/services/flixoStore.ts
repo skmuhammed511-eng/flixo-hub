@@ -13,6 +13,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { getYouTubeThumbnailUrl } from '../utils/format';
 import type {
   ChannelConfig,
   CommentItem,
@@ -28,8 +29,8 @@ import type {
   VisitorProfile,
 } from '../types';
 
-const CHUNK_SIZE = 560 * 1024; // 560KB binary => ~764KB base64 (safely < 850KB rule cap)
-const MAX_VIDEO_BYTES = 180 * 1024 * 1024;
+const CHUNK_SIZE = 680 * 1024; // 680KB binary => ~928KB base64 (safely < 960KB rule cap)
+const MAX_VIDEO_BYTES = 340 * 1024 * 1024;
 const SNAPSHOT_CACHE_KEY = 'flixo_channel_snapshot_v1';
 const MEDIA_IDB_NAME = 'flixo_media_cache_v1';
 const MEDIA_IDB_STORE = 'videos';
@@ -622,7 +623,8 @@ export async function toggleSupporterCount(
 }
 
 export async function uploadVideoRecord(params: {
-  videoFile: File;
+  videoFile?: File | null;
+  externalVideoUrl?: string;
   thumbnailBlob: Blob | null;
   title: string;
   description: string;
@@ -633,16 +635,80 @@ export async function uploadVideoRecord(params: {
 }): Promise<VideoItem> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Owner sign-in is required.');
-  if (params.videoFile.size > MAX_VIDEO_BYTES) {
-    throw new Error('Video file is too large (max 180 MB).');
+
+  const cleanExternalUrl = params.externalVideoUrl?.trim() || '';
+  if (!params.videoFile && !cleanExternalUrl) {
+    throw new Error('Please choose a video file or enter a video link.');
   }
 
   await ensureOwnerChannelDoc();
 
-  const mediaId = makeId();
   const videoId = makeId();
-  const mimeType = params.videoFile.type || 'video/mp4';
-  const chunkCount = Math.max(1, Math.ceil(params.videoFile.size / CHUNK_SIZE));
+  const safeTitle = params.title.trim().slice(0, 120);
+  const safeDesc = params.description.trim().slice(0, 2000);
+  const safeDuration = Math.min(86400, Math.max(0, Math.round(params.durationSeconds || 0)));
+
+  if (cleanExternalUrl) {
+    if (!/^https?:\/\/.+/i.test(cleanExternalUrl) || cleanExternalUrl.length > 1000) {
+      throw new Error('Please enter a valid http/https video or YouTube link.');
+    }
+    params.onProgress(50);
+    const customThumb = params.thumbnailBlob
+      ? await compressImageToDataUrl(params.thumbnailBlob, 1080, 350_000, false)
+      : null;
+    const thumbnailUrl = customThumb || getYouTubeThumbnailUrl(cleanExternalUrl);
+
+    params.onProgress(85);
+    try {
+      await setDoc(doc(db, 'videos', videoId), {
+        id: videoId,
+        title: safeTitle,
+        description: safeDesc,
+        format: params.format,
+        mediaId: null,
+        videoUrl: cleanExternalUrl,
+        mimeType: 'video/mp4',
+        thumbnailUrl,
+        durationSeconds: safeDuration,
+        views: 0,
+        hypes: 0,
+        playlistId: params.playlistId || null,
+        visibility: 'public',
+        ownerUid: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `videos/${videoId}`);
+    }
+
+    params.onProgress(100);
+    return {
+      id: videoId,
+      title: safeTitle,
+      description: safeDesc,
+      format: params.format,
+      videoUrl: cleanExternalUrl,
+      mimeType: 'video/mp4',
+      thumbnailUrl,
+      durationSeconds: safeDuration,
+      views: 0,
+      hypes: 0,
+      playlistId: params.playlistId || null,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  const file = params.videoFile!;
+  if (file.size > MAX_VIDEO_BYTES) {
+    throw new Error(
+      'Video file is over 340 MB. Please compress it or use the Video / YouTube Link option.'
+    );
+  }
+
+  const mediaId = makeId();
+  const mimeType = file.type || 'video/mp4';
+  const chunkCount = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
 
   params.onProgress(3);
   try {
@@ -650,7 +716,7 @@ export async function uploadVideoRecord(params: {
       id: mediaId,
       mimeType: mimeType.slice(0, 80),
       chunkCount,
-      totalBytes: params.videoFile.size,
+      totalBytes: file.size,
       visibility: 'public',
       ownerUid: uid,
       createdAt: serverTimestamp(),
@@ -659,49 +725,58 @@ export async function uploadVideoRecord(params: {
     handleFirestoreError(err, OperationType.CREATE, `media/${mediaId}`);
   }
 
-  let completedChunks = 0;
-  const batchSize = 2;
-  for (let start = 0; start < chunkCount; start += batchSize) {
-    const indices: number[] = [];
-    for (let i = start; i < Math.min(chunkCount, start + batchSize); i++) {
-      indices.push(i);
+  const uploadedChunkIndices: number[] = [];
+  const cleanupPartialMedia = async () => {
+    try {
+      await Promise.allSettled(
+        uploadedChunkIndices.map((idx) =>
+          deleteDoc(doc(db, 'media', mediaId, 'chunks', `chunk_${idx}`))
+        )
+      );
+      await deleteDoc(doc(db, 'media', mediaId));
+    } catch {
+      // Best-effort cleanup
     }
-    await Promise.all(
-      indices.map(async (index) => {
-        const slice = params.videoFile.slice(
-          index * CHUNK_SIZE,
-          Math.min(params.videoFile.size, (index + 1) * CHUNK_SIZE)
-        );
-        const base64 = await blobSliceToBase64(slice);
-        const chunkPath = `media/${mediaId}/chunks/chunk_${index}`;
-        let lastErr: unknown;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await setDoc(doc(db, 'media', mediaId, 'chunks', `chunk_${index}`), {
-              index,
-              data: base64,
-              visibility: 'public',
-              ownerUid: uid,
-            });
-            lastErr = null;
-            break;
-          } catch (err) {
-            lastErr = err;
-            await new Promise((r) => window.setTimeout(r, 700 * (attempt + 1)));
-          }
-        }
-        if (lastErr) {
-          handleFirestoreError(lastErr, OperationType.CREATE, chunkPath);
-        }
-        completedChunks += 1;
-        params.onProgress(Math.min(92, Math.round((completedChunks / chunkCount) * 90) + 3));
-      })
+  };
+
+  for (let index = 0; index < chunkCount; index += 1) {
+    const slice = file.slice(
+      index * CHUNK_SIZE,
+      Math.min(file.size, (index + 1) * CHUNK_SIZE)
     );
+    const base64 = await blobSliceToBase64(slice);
+    const chunkPath = `media/${mediaId}/chunks/chunk_${index}`;
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        await setDoc(doc(db, 'media', mediaId, 'chunks', `chunk_${index}`), {
+          index,
+          data: base64,
+          visibility: 'public',
+          ownerUid: uid,
+        });
+        lastErr = null;
+        uploadedChunkIndices.push(index);
+        break;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        if (msg.includes('quota exceeded') || msg.includes('permission-denied')) {
+          break;
+        }
+        await new Promise((r) => window.setTimeout(r, 800 * (attempt + 1)));
+      }
+    }
+    if (lastErr) {
+      void cleanupPartialMedia();
+      handleFirestoreError(lastErr, OperationType.CREATE, chunkPath);
+    }
+    params.onProgress(Math.min(92, Math.round(((index + 1) / chunkCount) * 90) + 3));
   }
 
   // Cache locally in memory AND IndexedDB so owner/viewers don't re-read Firestore chunks
-  mediaBlobUrlCache.set(mediaId, URL.createObjectURL(params.videoFile));
-  void putCachedMediaBlob(mediaId, params.videoFile);
+  mediaBlobUrlCache.set(mediaId, URL.createObjectURL(file));
+  void putCachedMediaBlob(mediaId, file);
 
   const thumbnailUrl = params.thumbnailBlob
     ? await compressImageToDataUrl(params.thumbnailBlob, 1080, 350_000, false)
@@ -709,15 +784,14 @@ export async function uploadVideoRecord(params: {
 
   params.onProgress(96);
 
-  const safeDuration = Math.min(86400, Math.max(0, Math.round(params.durationSeconds || 0)));
-
   try {
     await setDoc(doc(db, 'videos', videoId), {
       id: videoId,
-      title: params.title.trim().slice(0, 120),
-      description: params.description.trim().slice(0, 2000),
+      title: safeTitle,
+      description: safeDesc,
       format: params.format,
       mediaId,
+      videoUrl: null,
       mimeType: mimeType.slice(0, 80),
       thumbnailUrl,
       durationSeconds: safeDuration,
@@ -737,8 +811,8 @@ export async function uploadVideoRecord(params: {
 
   return {
     id: videoId,
-    title: params.title.trim().slice(0, 120),
-    description: params.description.trim().slice(0, 2000),
+    title: safeTitle,
+    description: safeDesc,
     format: params.format,
     videoUrl: `firestore://${mediaId}`,
     mediaId,
@@ -1087,11 +1161,10 @@ export async function deleteCommentRecord(commentId: string): Promise<void> {
 export async function savePublicProfile(
   profile: VisitorProfile
 ): Promise<PublicProfile> {
-  const id = profile.id?.trim() || makeId();
-  const displayName =
-    profile.displayName.trim().slice(0, 50) ||
-    profile.channelName.trim().slice(0, 50);
-  const channelName = profile.channelName.trim().slice(0, 50);
+  const rawId = profile.id?.trim() || '';
+  const id = /^[a-zA-Z0-9_-]{1,128}$/.test(rawId) ? rawId : makeId();
+  const displayName = profile.displayName.trim().slice(0, 50) || 'Viewer';
+  const channelName = '';
   const avatarDataUrl =
     profile.avatarDataUrl && profile.avatarDataUrl.length <= 220_000
       ? profile.avatarDataUrl

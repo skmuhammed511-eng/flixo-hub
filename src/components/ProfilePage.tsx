@@ -8,10 +8,7 @@ import {
   Film,
   History,
   ImagePlus,
-  KeyRound,
-  Lock,
   Play,
-  Plus,
   Search,
   User,
   UserCheck,
@@ -19,11 +16,13 @@ import {
   Users,
 } from 'lucide-react';
 import type { TranslationStrings } from '../i18n/translations';
+import { compressImageToDataUrl } from '../services/flixoStore';
 import type { ChannelConfig, PublicProfile, VideoItem, VisitorProfile } from '../types';
 import {
   formatCompactNumber,
   formatDuration,
   formatRelativeDate,
+  resolveVideoPosterUrl,
 } from '../utils/format';
 import { FeatureUpdatingBanner } from './FeatureUpdatingBanner';
 
@@ -40,7 +39,6 @@ interface ProfilePageProps {
   onSelectVideo: (video: VideoItem) => void;
   onOpenShort: (shortId: string) => void;
   isOwnerUnlocked: boolean;
-  onOpenOwnerStudio: () => void;
   t: TranslationStrings;
 }
 
@@ -55,7 +53,6 @@ export function ProfilePage({
   onSelectVideo,
   onOpenShort,
   isOwnerUnlocked,
-  onOpenOwnerStudio,
   t,
 }: ProfilePageProps) {
   const [isEditing, setIsEditing] = useState(false);
@@ -71,51 +68,41 @@ export function ProfilePage({
     setDraft(profile);
   }, [profile]);
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const size = 256;
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        const minDim = Math.min(img.width, img.height);
-        const sx = (img.width - minDim) / 2;
-        const sy = (img.height - minDim) / 2;
-        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
-        const compressed = canvas.toDataURL('image/jpeg', 0.85);
-        setDraft((prev) => ({ ...prev, avatarDataUrl: compressed }));
-      };
-      if (typeof reader.result === 'string') {
-        img.src = reader.result;
-      }
-    };
-    reader.readAsDataURL(file);
+    setSaveError('');
+    try {
+      const compressed = await compressImageToDataUrl(file, 256, 200_000, true);
+      setDraft((prev) => ({ ...prev, avatarDataUrl: compressed }));
+    } catch {
+      setSaveError('Could not load photo. Please choose another image.');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaveError('');
-    if (!draft.displayName.trim() && !draft.channelName.trim()) {
-      setSaveError('Please enter a profile name or channel name.');
+    if (!draft.displayName.trim()) {
+      setSaveError('Please enter your profile name.');
       return;
     }
     setSaving(true);
     try {
-      await onSaveProfile(draft);
+      await onSaveProfile({ ...draft, channelName: '' });
       setIsEditing(false);
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 3000);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Could not save profile.');
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.toLowerCase().includes('quota exceeded')) {
+        setSaveError('Daily cloud limit reached. Your profile is saved on this device.');
+      } else {
+        setSaveError(
+          msg && !msg.startsWith('{') ? msg : 'Could not save profile. Please try again.'
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -170,13 +157,9 @@ export function ProfilePage({
                 <h1 className="font-display text-xl font-bold text-white truncate">
                   {profile.displayName.trim() || 'Guest Viewer'}
                 </h1>
-                {profile.channelName.trim() ? (
-                  <p className="text-sm text-[#F472B6] truncate">
-                    @{profile.channelName.trim()}
-                  </p>
-                ) : (
-                  <p className="text-xs text-zinc-400">
-                    Tap Edit Profile to set your name, photo & code
+                {!hasSavedProfile && (
+                  <p className="mt-0.5 text-xs text-zinc-400">
+                    Create your personal profile to save your name, photo & friend list.
                   </p>
                 )}
 
@@ -208,7 +191,11 @@ export function ProfilePage({
                   setSaveError('');
                   setIsEditing(true);
                 }}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200"
+                className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                  hasSavedProfile
+                    ? 'bg-white text-zinc-950 hover:bg-zinc-200'
+                    : 'bg-[#EC4899] text-white hover:bg-[#DB2777]'
+                }`}
               >
                 <Edit3 className="h-3.5 w-3.5" />
                 <span>{hasSavedProfile ? 'Edit Profile' : 'Create Profile'}</span>
@@ -217,7 +204,7 @@ export function ProfilePage({
               <button
                 type="button"
                 onClick={() => setSectionTab('friends')}
-                className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
                   sectionTab === 'friends'
                     ? 'border-[#EC4899] bg-[#EC4899]/15 text-white'
                     : 'border-white/15 bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1]'
@@ -292,46 +279,24 @@ export function ProfilePage({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="profile-display-name"
-                  className="block text-xs font-medium text-zinc-300"
-                >
-                  Profile Name
-                </label>
-                <input
-                  id="profile-display-name"
-                  type="text"
-                  maxLength={50}
-                  value={draft.displayName}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, displayName: e.target.value }))
-                  }
-                  placeholder="Your name"
-                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#18181D] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#EC4899] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="profile-channel-name"
-                  className="block text-xs font-medium text-zinc-300"
-                >
-                  Your Channel Name
-                </label>
-                <input
-                  id="profile-channel-name"
-                  type="text"
-                  maxLength={50}
-                  value={draft.channelName}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, channelName: e.target.value }))
-                  }
-                  placeholder="Channel handle or name"
-                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#18181D] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#EC4899] focus:outline-none"
-                />
-              </div>
+            <div>
+              <label
+                htmlFor="profile-display-name"
+                className="block text-xs font-medium text-zinc-300"
+              >
+                Profile Name
+              </label>
+              <input
+                id="profile-display-name"
+                type="text"
+                maxLength={50}
+                value={draft.displayName}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, displayName: e.target.value }))
+                }
+                placeholder="Your name"
+                className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#18181D] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#EC4899] focus:outline-none"
+              />
             </div>
 
             <div>
@@ -480,10 +445,11 @@ export function ProfilePage({
                     className="group flex w-full items-center gap-3.5 rounded-xl border border-white/[0.06] bg-[#17171C] p-2.5 text-left transition-colors hover:border-white/20"
                   >
                     <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-lg bg-black">
-                      {video.thumbnailUrl ? (
+                      {resolveVideoPosterUrl(video) ? (
                         <img
-                          src={video.thumbnailUrl}
+                          src={resolveVideoPosterUrl(video)!}
                           alt={video.title}
+                          referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
                         />
                       ) : video.videoUrl.startsWith('firestore://') ? (
@@ -575,7 +541,6 @@ export function ProfilePage({
                           {prof.displayName}
                         </p>
                         <p className="text-xs text-zinc-400 truncate tabular-nums">
-                          {prof.channelName ? `${prof.channelName} · ` : ''}
                           {formatCompactNumber(prof.friendCount)} {t.friends}
                         </p>
                       </div>
@@ -642,7 +607,6 @@ export function ProfilePage({
                             {isSelf ? ' (You)' : ''}
                           </p>
                           <p className="text-xs text-zinc-400 truncate tabular-nums">
-                            {prof.channelName ? `${prof.channelName} · ` : ''}
                             {formatCompactNumber(prof.friendCount)} {t.friends}
                           </p>
                         </div>
@@ -681,45 +645,6 @@ export function ProfilePage({
       </div>
         </>
       )}
-
-      {/* Channel Owner Studio Access Card */}
-      <div className="rounded-2xl border border-white/[0.08] bg-[#131317] p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              {isOwnerUnlocked ? (
-                <KeyRound className="h-4 w-4 text-[#F472B6]" />
-              ) : (
-                <Lock className="h-4 w-4 text-zinc-400" />
-              )}
-              <h2 className="font-display text-base font-semibold text-white">
-                {t.ownerStudio}
-              </h2>
-            </div>
-            <p className="mt-1 text-xs text-zinc-400">
-              Channel owner only: change channel logo & name, upload Long/Short videos, and create posts.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenOwnerStudio}
-            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#EC4899] px-5 py-2 text-sm font-semibold text-white hover:bg-[#DB2777] whitespace-nowrap shrink-0"
-          >
-            {isOwnerUnlocked ? (
-              <>
-                <Plus className="h-4 w-4" />
-                <span>Open Studio</span>
-              </>
-            ) : (
-              <>
-                <Lock className="h-4 w-4" />
-                <span>Owner Sign-In</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

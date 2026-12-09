@@ -52,3 +52,26 @@ export function formatRelativeDate(isoDate: string): string {
     year: 'numeric',
   });
 }
+
+export function extractYouTubeId(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(
+    /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+  );
+  return match?.[1] || null;
+}
+
+export function getYouTubeThumbnailUrl(url: string): string | null {
+  const id = extractYouTubeId(url);
+  return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+}
+
+export function resolveVideoPosterUrl(video: {
+  thumbnailUrl: string | null;
+  videoUrl: string;
+}): string | null {
+  if (video.thumbnailUrl) return video.thumbnailUrl;
+  return getYouTubeThumbnailUrl(video.videoUrl);
+}
+

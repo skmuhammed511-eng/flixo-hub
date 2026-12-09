@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   ImagePlus,
   KeyRound,
+  Link2,
   ListVideo,
   Lock,
   LogOut,
@@ -22,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { OWNER_EMAIL, signInOwnerWithGoogle, signOutOwner } from '../firebase';
+import { extractYouTubeId, getYouTubeThumbnailUrl } from '../utils/format';
 import {
   createPlaylistRecord,
   createPostRecord,
@@ -82,56 +84,62 @@ function captureVideoMetadataAndPoster(file: File): Promise<{
     video.playsInline = true;
     video.src = url;
 
+    let capturedDuration = 0;
+    let capturedFormat: VideoFormat = 'long';
+    let settled = false;
+
     const cleanup = () => URL.revokeObjectURL(url);
+    const finish = (thumbnailBlob: Blob | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(fallbackTimer);
+      cleanup();
+      resolve({
+        durationSeconds: capturedDuration,
+        detectedFormat: capturedFormat,
+        thumbnailBlob,
+      });
+    };
 
     const fallbackTimer = window.setTimeout(() => {
-      cleanup();
-      resolve({ durationSeconds: 0, detectedFormat: 'long', thumbnailBlob: null });
-    }, 6000);
+      finish(null);
+    }, 8000);
 
     video.onloadedmetadata = () => {
-      const durationSeconds = Number.isFinite(video.duration)
+      capturedDuration = Number.isFinite(video.duration)
         ? Math.round(video.duration)
         : 0;
-      const detectedFormat: VideoFormat =
-        video.videoHeight > video.videoWidth ? 'short' : 'long';
+      capturedFormat = video.videoHeight > video.videoWidth ? 'short' : 'long';
 
-      video.currentTime = durationSeconds > 1 ? 0.5 : 0;
-      video.onseeked = () => {
-        window.clearTimeout(fallbackTimer);
-        try {
-          const canvas = document.createElement('canvas');
-          const maxWidth = 720;
-          const scale =
-            video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1;
-          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            cleanup();
-            resolve({ durationSeconds, detectedFormat, thumbnailBlob: null });
-            return;
-          }
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob(
-            (blob) => {
-              cleanup();
-              resolve({ durationSeconds, detectedFormat, thumbnailBlob: blob });
-            },
-            'image/jpeg',
-            0.85
-          );
-        } catch {
-          cleanup();
-          resolve({ durationSeconds, detectedFormat, thumbnailBlob: null });
+      try {
+        video.currentTime = capturedDuration > 1 ? 0.5 : 0;
+      } catch {
+        finish(null);
+      }
+    };
+
+    video.onseeked = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const maxWidth = 720;
+        const scale =
+          video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1;
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          finish(null);
+          return;
         }
-      };
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => finish(blob), 'image/jpeg', 0.85);
+      } catch {
+        finish(null);
+      }
     };
 
     video.onerror = () => {
-      window.clearTimeout(fallbackTimer);
-      cleanup();
-      resolve({ durationSeconds: 0, detectedFormat: 'long', thumbnailBlob: null });
+      finish(null);
     };
   });
 }
@@ -172,6 +180,8 @@ export function OwnerStudioModal({
   const [authLoading, setAuthLoading] = useState(false);
 
   // Video Upload states
+  const [uploadSourceMode, setUploadSourceMode] = useState<'gallery' | 'link'>('gallery');
+  const [externalVideoUrl, setExternalVideoUrl] = useState('');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
   const [thumbnailBlob, setThumbnailBlob] = useState<Blob | null>(null);
@@ -247,6 +257,7 @@ export function OwnerStudioModal({
       });
       setThumbnailBlob(null);
       setThumbnailPreview(editingVideo.thumbnailUrl);
+      setExternalVideoUrl('');
       setUploadError('');
       setUploadSuccess('');
     } else {
@@ -255,6 +266,8 @@ export function OwnerStudioModal({
       setVideoFormat('long');
       setVideoPlaylistId('');
       setVideoFile(null);
+      setExternalVideoUrl('');
+      setUploadSourceMode('gallery');
       setVideoObjectUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
@@ -374,15 +387,20 @@ export function OwnerStudioModal({
       return;
     }
 
-    if (!videoFile) {
+    if (uploadSourceMode === 'gallery' && !videoFile) {
       setUploadError('Please choose a video from your gallery first.');
+      return;
+    }
+    if (uploadSourceMode === 'link' && !externalVideoUrl.trim()) {
+      setUploadError('Please paste a YouTube or MP4 video link.');
       return;
     }
 
     setUploadProgress(1);
     try {
       const uploadedVideo = await uploadVideoRecord({
-        videoFile,
+        videoFile: uploadSourceMode === 'gallery' ? videoFile : null,
+        externalVideoUrl: uploadSourceMode === 'link' ? externalVideoUrl.trim() : undefined,
         thumbnailBlob,
         title: videoTitle.trim(),
         description: videoDescription.trim(),
@@ -394,6 +412,7 @@ export function OwnerStudioModal({
 
       onVideoUploaded(uploadedVideo);
       setVideoFile(null);
+      setExternalVideoUrl('');
       setVideoObjectUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
@@ -407,11 +426,19 @@ export function OwnerStudioModal({
       setUploadSuccess('Video permanently saved & published to FLIXO HUB!');
     } catch (err) {
       setUploadProgress(null);
-      setUploadError(
-        err instanceof Error && !err.message.startsWith('{')
-          ? err.message
-          : 'Upload failed. Please check your connection and try again.'
-      );
+      const raw = err instanceof Error ? err.message : '';
+      const lower = raw.toLowerCase();
+      if (lower.includes('quota exceeded')) {
+        setUploadError(
+          'Daily free Cloud storage write limit reached for large files. Compress your 5-min video smaller (~20 MB) OR switch to "Video / YouTube Link" above to publish instantly!'
+        );
+      } else if (raw && !raw.startsWith('{')) {
+        setUploadError(raw);
+      } else {
+        setUploadError(
+          'Upload failed. For large 5+ min videos, try compressing the file or use "Video / YouTube Link" above.'
+        );
+      }
     }
   };
 
@@ -746,35 +773,103 @@ export function OwnerStudioModal({
               {activeTab === 'upload' && (
                 <form onSubmit={handleVideoSubmit} className="space-y-4">
                   {!editingVideo && (
-                    <div>
-                      <input
-                        ref={videoInputRef}
-                        type="file"
-                        accept="video/*"
-                        onChange={handleVideoFileSelect}
-                        className="sr-only"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => videoInputRef.current?.click()}
-                        className="flex w-full flex-col items-center justify-center rounded-2xl border border-dashed border-white/20 bg-[#17171C] px-5 py-6 text-center hover:border-[#EC4899]/60"
-                      >
-                        {thumbnailPreview ? (
-                          <img
-                            src={thumbnailPreview}
-                            alt="Video preview"
-                            className="mb-2.5 h-24 w-auto rounded-lg object-cover"
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-[#18181D] p-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadSourceMode('gallery');
+                            setUploadError('');
+                          }}
+                          className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            uploadSourceMode === 'gallery'
+                              ? 'bg-[#EC4899] text-white'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>Gallery File</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadSourceMode('link');
+                            setUploadError('');
+                          }}
+                          className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            uploadSourceMode === 'link'
+                              ? 'bg-[#EC4899] text-white'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          <span>Video / YouTube Link</span>
+                        </button>
+                      </div>
+
+                      {uploadSourceMode === 'gallery' ? (
+                        <div>
+                          <input
+                            ref={videoInputRef}
+                            type="file"
+                            accept="video/*"
+                            onChange={handleVideoFileSelect}
+                            className="sr-only"
                           />
-                        ) : (
-                          <Upload className="mb-2 h-6 w-6 text-[#F472B6]" />
-                        )}
-                        <span className="text-sm font-semibold text-white">
-                          {videoFile ? videoFile.name : 'Choose Video from Gallery'}
-                        </span>
-                        <span className="mt-1 text-xs text-zinc-400">
-                          Supports Long (16:9) & Short (9:16) videos · Saved permanently in Cloud
-                        </span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => videoInputRef.current?.click()}
+                            className="flex w-full flex-col items-center justify-center rounded-2xl border border-dashed border-white/20 bg-[#17171C] px-5 py-6 text-center hover:border-[#EC4899]/60"
+                          >
+                            {thumbnailPreview ? (
+                              <img
+                                src={thumbnailPreview}
+                                alt="Video preview"
+                                className="mb-2.5 h-24 w-auto rounded-lg object-cover"
+                              />
+                            ) : (
+                              <Upload className="mb-2 h-6 w-6 text-[#F472B6]" />
+                            )}
+                            <span className="text-sm font-semibold text-white">
+                              {videoFile
+                                ? `${videoFile.name} (${(videoFile.size / (1024 * 1024)).toFixed(1)} MB)`
+                                : 'Choose Video from Gallery'}
+                            </span>
+                            <span className="mt-1 text-xs text-zinc-400">
+                              Best under ~25 MB on free cloud plan · Use "Video / YouTube Link" for larger 5+ min HD videos
+                            </span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-white/15 bg-[#17171C] p-4 space-y-2.5">
+                          <label className="block text-xs font-medium text-zinc-300">
+                            Paste YouTube Video / Shorts URL or Direct MP4 Link
+                          </label>
+                          <input
+                            type="url"
+                            maxLength={1000}
+                            value={externalVideoUrl}
+                            onChange={(e) => {
+                              const nextUrl = e.target.value;
+                              setExternalVideoUrl(nextUrl);
+                              if (nextUrl.includes('/shorts/')) {
+                                setVideoFormat('short');
+                              }
+                              const ytThumb = getYouTubeThumbnailUrl(nextUrl);
+                              if (ytThumb && !thumbnailBlob) {
+                                setThumbnailPreview(ytThumb);
+                              }
+                            }}
+                            placeholder="https://youtube.com/watch?v=... or https://youtu.be/..."
+                            className="w-full rounded-xl border border-white/15 bg-[#111115] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#EC4899] focus:outline-none"
+                          />
+                          {extractYouTubeId(externalVideoUrl) && (
+                            <p className="text-xs text-emerald-400">
+                              YouTube video detected — plays instantly at any length with 0 MB cloud storage!
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -805,10 +900,24 @@ export function OwnerStudioModal({
                     </button>
                   </div>
 
-                  {(videoFile || editingVideo) && (
+                  {(videoFile || editingVideo || (uploadSourceMode === 'link' && externalVideoUrl.trim())) && (
                     <VideoThumbnailStudio
-                      videoSourceUrl={editingVideo ? editingVideo.videoUrl : videoObjectUrl}
-                      existingThumbnailUrl={editingVideo ? editingVideo.thumbnailUrl : null}
+                      videoSourceUrl={
+                        uploadSourceMode === 'link'
+                          ? null
+                          : editingVideo
+                            ? extractYouTubeId(editingVideo.videoUrl)
+                              ? null
+                              : editingVideo.videoUrl
+                            : videoObjectUrl
+                      }
+                      existingThumbnailUrl={
+                        editingVideo
+                          ? editingVideo.thumbnailUrl
+                          : uploadSourceMode === 'link'
+                            ? getYouTubeThumbnailUrl(externalVideoUrl)
+                            : null
+                      }
                       format={videoFormat}
                       durationSeconds={editingVideo ? editingVideo.durationSeconds : durationSeconds}
                       onThumbnailChange={(blob, preview) => {
