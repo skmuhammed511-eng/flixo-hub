@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+Sitemap: https://flixo-hub.vercel.app/sitemap.xml
+
