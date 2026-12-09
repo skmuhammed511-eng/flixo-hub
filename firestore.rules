@@ -1,0 +1,347 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'skmuhammed511@gmail.com';
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidChannelLive(live) {
+      return live is map &&
+        live.keys().hasAll(['isLive', 'title', 'description', 'streamUrl']) &&
+        live.keys().hasOnly(['isLive', 'title', 'description', 'streamUrl']) &&
+        live.isLive is bool &&
+        live.title is string && live.title.size() <= 120 &&
+        live.description is string && live.description.size() <= 500 &&
+        live.streamUrl is string && live.streamUrl.size() <= 500;
+    }
+
+    function isValidUpdatingFeatures(flags) {
+      return flags is map &&
+        flags.keys().hasAll(['videos', 'shorts', 'posts', 'comments', 'profile']) &&
+        flags.keys().hasOnly(['videos', 'shorts', 'posts', 'comments', 'profile']) &&
+        flags.videos is bool &&
+        flags.shorts is bool &&
+        flags.posts is bool &&
+        flags.comments is bool &&
+        flags.profile is bool;
+    }
+
+    function isValidChannel(data) {
+      return data.keys().hasAll(['name', 'bio', 'supporterCount', 'live', 'updatingFeatures', 'visibility', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'bio', 'logoUrl', 'bannerUrl', 'supporterCount', 'live', 'updatingFeatures', 'visibility', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.bio is string && data.bio.size() <= 400 &&
+        isOptionalString(data, 'logoUrl', 350000) &&
+        isOptionalString(data, 'bannerUrl', 500000) &&
+        data.supporterCount is int && data.supporterCount >= 0 &&
+        isValidChannelLive(data.live) &&
+        isValidUpdatingFeatures(data.updatingFeatures) &&
+        data.visibility == 'public' &&
+        data.ownerUid is string && data.ownerUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVideo(data) {
+      return data.keys().hasAll(['id', 'title', 'description', 'format', 'mediaId', 'mimeType', 'durationSeconds', 'views', 'hypes', 'visibility', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'description', 'format', 'mediaId', 'mimeType', 'thumbnailUrl', 'durationSeconds', 'views', 'hypes', 'playlistId', 'visibility', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.format in ['long', 'short'] &&
+        isValidId(data.mediaId) &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80 &&
+        isOptionalString(data, 'thumbnailUrl', 400000) &&
+        data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+        data.views is int && data.views >= 0 &&
+        data.hypes is int && data.hypes >= 0 &&
+        isOptionalString(data, 'playlistId', 128) &&
+        data.visibility == 'public' &&
+        data.ownerUid is string && data.ownerUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMedia(data) {
+      return data.keys().hasAll(['id', 'mimeType', 'chunkCount', 'totalBytes', 'visibility', 'ownerUid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'mimeType', 'chunkCount', 'totalBytes', 'visibility', 'ownerUid', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80 &&
+        data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 400 &&
+        data.totalBytes is int && data.totalBytes >= 1 && data.totalBytes <= 209715200 &&
+        data.visibility == 'public' &&
+        data.ownerUid is string && data.ownerUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMediaChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'visibility', 'ownerUid']) &&
+        data.keys().hasOnly(['index', 'data', 'visibility', 'ownerUid']) &&
+        data.index is int && data.index >= 0 && data.index < 400 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 850000 &&
+        data.visibility == 'public' &&
+        data.ownerUid is string && data.ownerUid.size() <= 128;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll(['id', 'type', 'text', 'pollOptions', 'hypes', 'visibility', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'type', 'text', 'imageUrl', 'pollOptions', 'hypes', 'visibility', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.type in ['text', 'photo_long', 'photo_square', 'poll'] &&
+        data.text is string && data.text.size() <= 1500 &&
+        isOptionalString(data, 'imageUrl', 550000) &&
+        data.pollOptions is list && data.pollOptions.size() <= 6 &&
+        (data.type != 'poll' || data.pollOptions.size() >= 2) &&
+        (data.pollOptions.size() == 0 || (data.pollOptions[0] is map && data.pollOptions[0].votes is int && data.pollOptions[0].text is string && data.pollOptions[0].text.size() <= 80)) &&
+        data.hypes is int && data.hypes >= 0 &&
+        data.visibility == 'public' &&
+        data.ownerUid is string && data.ownerUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlaylist(data) {
+      return data.keys().hasAll(['id', 'title', 'description', 'visibility', 'ownerUid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'description', 'visibility', 'ownerUid', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 300 &&
+        data.visibility == 'public' &&
+        data.ownerUid is string && data.ownerUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['id', 'targetType', 'targetId', 'authorName', 'text', 'visibility', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'targetType', 'targetId', 'authorName', 'authorAvatar', 'text', 'visibility', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.targetType in ['video', 'post'] &&
+        isValidId(data.targetId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+        isOptionalString(data, 'authorAvatar', 200000) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+        data.visibility == 'public' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll(['id', 'displayName', 'channelName', 'friendCount', 'visibility', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'displayName', 'channelName', 'avatarDataUrl', 'friendCount', 'visibility', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        data.channelName is string && data.channelName.size() <= 50 &&
+        isOptionalString(data, 'avatarDataUrl', 250000) &&
+        data.friendCount is int && data.friendCount >= 0 &&
+        data.visibility == 'public' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Connection test doc
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // Channel config
+    match /channel/{channelId} {
+      allow get: if isValidId(channelId);
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isOwner() &&
+        isValidId(channelId) &&
+        isValidChannel(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(channelId) &&
+        isValidChannel(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'logoUrl', 'bannerUrl', 'live', 'updatingFeatures', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['supporterCount', 'updatedAt']) &&
+            (incoming().supporterCount == existing().supporterCount + 1 ||
+             (existing().supporterCount > 0 && incoming().supporterCount == existing().supporterCount - 1)))
+        );
+      allow delete: if false;
+    }
+
+    // Videos
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId);
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isOwner() &&
+        isValidId(videoId) &&
+        isValidVideo(incoming()) &&
+        incoming().id == videoId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().views == 0 &&
+        incoming().hypes == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(videoId) &&
+        isValidVideo(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().mediaId == existing().mediaId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'format', 'thumbnailUrl', 'playlistId', 'durationSeconds', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['views', 'updatedAt']) &&
+            incoming().views == existing().views + 1) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['hypes', 'updatedAt']) &&
+            (incoming().hypes == existing().hypes + 1 ||
+             (existing().hypes > 0 && incoming().hypes == existing().hypes - 1)))
+        );
+      allow delete: if isOwner() && isValidId(videoId);
+    }
+
+    // Chunked video binary storage
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isOwner() &&
+        isValidId(mediaId) &&
+        isValidMedia(incoming()) &&
+        incoming().id == mediaId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner() && isValidId(mediaId);
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(mediaId) && isValidId(chunkId);
+        allow list: if isValidId(mediaId) && resource.data.visibility == 'public';
+        allow create: if isOwner() &&
+          isValidId(mediaId) &&
+          isValidId(chunkId) &&
+          isValidMediaChunk(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/media/$(mediaId)) &&
+          get(/databases/$(database)/documents/media/$(mediaId)).data.ownerUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isOwner() && isValidId(mediaId) && isValidId(chunkId);
+      }
+    }
+
+    // Posts
+    match /posts/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isOwner() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().id == postId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().hypes == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().type == existing().type &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'imageUrl', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['hypes', 'updatedAt']) &&
+            (incoming().hypes == existing().hypes + 1 ||
+             (existing().hypes > 0 && incoming().hypes == existing().hypes - 1))) ||
+          (existing().type == 'poll' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['pollOptions', 'updatedAt']) &&
+            incoming().pollOptions.size() == existing().pollOptions.size())
+        );
+      allow delete: if isOwner() && isValidId(postId);
+    }
+
+    // Playlists
+    match /playlists/{playlistId} {
+      allow get: if isValidId(playlistId);
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isOwner() &&
+        isValidId(playlistId) &&
+        isValidPlaylist(incoming()) &&
+        incoming().id == playlistId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(playlistId) &&
+        isValidPlaylist(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description']);
+      allow delete: if isOwner() && isValidId(playlistId);
+    }
+
+    // Comments
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isValidId(commentId) &&
+        isValidComment(incoming()) &&
+        incoming().id == commentId &&
+        incoming().createdAt == request.time &&
+        (
+          (incoming().targetType == 'video' && exists(/databases/$(database)/documents/videos/$(incoming().targetId))) ||
+          (incoming().targetType == 'post' && exists(/databases/$(database)/documents/posts/$(incoming().targetId)))
+        );
+      allow update: if false;
+      allow delete: if isOwner() && isValidId(commentId);
+    }
+
+    // Public Profiles (No PII)
+    match /profiles/{profileId} {
+      allow get: if isValidId(profileId);
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isValidId(profileId) &&
+        isValidProfile(incoming()) &&
+        incoming().id == profileId &&
+        incoming().friendCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(profileId) &&
+        isValidProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'channelName', 'avatarDataUrl', 'updatedAt']) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['friendCount', 'updatedAt']) &&
+            (incoming().friendCount == existing().friendCount + 1 ||
+             (existing().friendCount > 0 && incoming().friendCount == existing().friendCount - 1)))
+        );
+      allow delete: if isOwner() && isValidId(profileId);
+    }
+  }
+}

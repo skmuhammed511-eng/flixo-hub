@@ -1,0 +1,6 @@
+{
+  "name": "FLIXO",
+  "description": "FLIXO — A personal video channel and creator studio where visitors watch long and short videos, support the channel, and explore featured YouTube channels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

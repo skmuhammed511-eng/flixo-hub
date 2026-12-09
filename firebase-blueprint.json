@@ -1,0 +1,171 @@
+{
+  "entities": {
+    "Channel": {
+      "title": "Channel",
+      "description": "Public FLIXO HUB channel configuration, branding, live status, and per-feature updating flags.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "logoUrl": { "type": "string", "maxLength": 350000 },
+        "bannerUrl": { "type": "string", "maxLength": 500000 },
+        "supporterCount": { "type": "integer" },
+        "live": { "type": "object" },
+        "updatingFeatures": { "type": "object" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "bio", "supporterCount", "live", "updatingFeatures", "visibility", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "Video": {
+      "title": "Video",
+      "description": "Long (16:9) or Short (9:16) video entry referencing chunked media in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "format": { "type": "string", "enum": ["long", "short"] },
+        "mediaId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "thumbnailUrl": { "type": "string", "maxLength": 400000 },
+        "durationSeconds": { "type": "integer" },
+        "views": { "type": "integer" },
+        "hypes": { "type": "integer" },
+        "playlistId": { "type": "string", "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "description", "format", "mediaId", "mimeType", "durationSeconds", "views", "hypes", "visibility", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "Media": {
+      "title": "Media",
+      "description": "Metadata manifest for a chunked video binary stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "chunkCount": { "type": "integer" },
+        "totalBytes": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "mimeType", "chunkCount", "totalBytes", "visibility", "ownerUid", "createdAt"]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Single base64-encoded binary slice of a video file.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "integer" },
+        "data": { "type": "string", "maxLength": 850000 },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "ownerUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["index", "data", "visibility", "ownerUid"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Community post (text, 16:9 photo, 1:1 photo, or poll).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["text", "photo_long", "photo_square", "poll"] },
+        "text": { "type": "string", "maxLength": 1500 },
+        "imageUrl": { "type": "string", "maxLength": 550000 },
+        "pollOptions": { "type": "array" },
+        "hypes": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "text", "pollOptions", "hypes", "visibility", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "Channel video playlist.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "description", "visibility", "ownerUid", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Public comment attached to an existing video or post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["video", "post"] },
+        "targetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "authorAvatar": { "type": "string", "maxLength": 200000 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "targetType", "targetId", "authorName", "text", "visibility", "createdAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public viewer profile card with zero PII (displayName, channelName, avatar, friendCount).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "channelName": { "type": "string", "maxLength": 50 },
+        "avatarDataUrl": { "type": "string", "maxLength": 250000 },
+        "friendCount": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "displayName", "channelName", "friendCount", "visibility", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/channel/{channelId}": {
+      "schema": { "$ref": "#/entities/Channel" },
+      "description": "Channel branding, live state, updating flags, and supporter counter."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/Video" },
+      "description": "Public long and short videos."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/Media" },
+      "description": "Video binary manifest."
+    },
+    "/media/{mediaId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaChunk" },
+      "description": "Video binary data chunks."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Community posts (text, photo, poll)."
+    },
+    "/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "Owner-managed video playlists."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Viewer comments on videos and posts."
+    },
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public community profiles without private PII."
+    }
+  }
+}

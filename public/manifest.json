@@ -1,0 +1,17 @@
+{
+  "name": "FLIXO HUB",
+  "short_name": "FLIXO HUB",
+  "description": "FLIXO HUB — Personal video channel for long videos, vertical shorts, and community posts.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090B",
+  "theme_color": "#09090B",
+  "icons": [
+    {
+      "src": "/assets/aistudio/file_0000000040408211a51f30994010868e_d1aaa090.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
